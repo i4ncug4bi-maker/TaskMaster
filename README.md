@@ -2,6 +2,8 @@
 
 A full-stack personal task management application built with Python, FastAPI, SQLAlchemy and a responsive browser interface. TaskMaster provides a private workspace to organize priorities, track deadlines and measure progress.
 
+**Live demo:** [Open TaskMaster](https://taskmaster-muqx.onrender.com) · [API documentation](https://taskmaster-muqx.onrender.com/docs)
+
 ![TaskMaster dashboard with example tasks](docs/dashboard.png)
 
 ## Features
@@ -195,9 +197,9 @@ The repository includes a Dockerfile and `render.yaml` for a Render web service 
 2. In Render, create a new Blueprint from this repository and select the `portfolio-ready` branch. Review the selected free web-service plan before deploying.
 3. Enter the PostgreSQL connection string for `DATABASE_URL` in the service's environment settings. Render generates `SECRET_KEY` through the Blueprint; keep that key stable between deploys.
 4. Deploy, open `/health`, and verify it returns `{"status":"ok"}`. Register a test account, create and update a task, sign out and sign in to verify persistence.
-5. Only after verification, add the public demo URL to this README.
+5. The public demo is [https://taskmaster-muqx.onrender.com](https://taskmaster-muqx.onrender.com).
 
-See [Render free service limitations](https://render.com/docs/free). The included configuration has been tested with a local PostgreSQL instance; no public deployment is claimed until a hosted instance has been verified.
+See [Render free service limitations](https://render.com/docs/free). The application is deployed on Render with Neon PostgreSQL. The hosted service was verified with live registration, login, task CRUD, account isolation, validation, and browser-based task management and persistence.
 
 ## Security and operational scope
 
