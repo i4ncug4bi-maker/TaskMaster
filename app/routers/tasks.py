@@ -1,19 +1,26 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+from typing import Literal
+
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app import schemas, crud, models
 from app.auth import get_current_user
 
-router = APIRouter()
+router = APIRouter(tags=["Tasks"])
 
 
 @router.get("/", response_model=list[schemas.TaskOut])
 def list_tasks(
+    search: str | None = Query(default=None, max_length=200),
+    priority: schemas.Priority | None = None,
+    category: str | None = Query(default=None, max_length=80),
+    done: bool | None = None,
+    sort: Literal["default", "newest", "deadline", "priority", "title"] = "default",
     db: Session = Depends(get_db),
     current_user: models.User = Depends(get_current_user),
 ):
-    return crud.list_tasks(db, owner_id=current_user.id)
+    return crud.list_tasks(db, current_user.id, search, priority, category, done, sort)
 
 
 @router.post("/", response_model=schemas.TaskOut, status_code=status.HTTP_201_CREATED)
@@ -38,6 +45,7 @@ def get_task(
 
 
 @router.put("/{task_id}", response_model=schemas.TaskOut)
+@router.patch("/{task_id}", response_model=schemas.TaskOut)
 def update_task(
     task_id: int,
     payload: schemas.TaskUpdate,

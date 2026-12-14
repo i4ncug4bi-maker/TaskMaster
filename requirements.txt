@@ -1,0 +1,12 @@
+fastapi==0.141.1
+uvicorn==0.52.1
+SQLAlchemy==2.1.10
+pydantic[email]==2.13.4
+python-dotenv==1.2.2
+python-multipart==0.0.32
+PyJWT==2.13.0
+pwdlib[argon2]==0.4.2
+# Retained only to migrate existing passlib bcrypt / bcrypt_sha256 hashes.
+passlib==1.7.4
+bcrypt==4.0.1
+psycopg[binary]==3.3.10

@@ -1,65 +1,78 @@
-# app/auth.py
-import os
-from datetime import datetime, timedelta
-from typing import Optional
+"""Bearer authentication with expiring JWTs and Argon2 password hashing."""
+from datetime import datetime, timedelta, timezone
 
-from jose import jwt, JWTError
-from passlib.context import CryptContext
-from fastapi import Depends, HTTPException, status
+import jwt
+from fastapi import Depends, HTTPException
 from fastapi.security import OAuth2PasswordBearer
+from passlib.context import CryptContext
+from pwdlib import PasswordHash
+from pwdlib.exceptions import PwdlibError
 from sqlalchemy.orm import Session
 
-from app.database import get_db
 from app import models
-
-# IMPORTANT: setează SECRET_KEY în .env
-# exemplu: SECRET_KEY=super-long-random-string
-SECRET_KEY = os.getenv("SECRET_KEY")
-if not SECRET_KEY:
-    raise RuntimeError("SECRET_KEY is missing. Add it to your .env file.")
+from app.config import ACCESS_TOKEN_EXPIRE_MINUTES, SECRET_KEY
+from app.database import get_db
 
 ALGORITHM = "HS256"
-ACCESS_TOKEN_EXPIRE_MINUTES = 60
-
-pwd_context = CryptContext(schemes=["bcrypt_sha256", "bcrypt"], deprecated="auto")
-
-# Swagger/Authorize va folosi endpointul ăsta pentru token:
+ISSUER = "taskmaster"
+AUDIENCE = "taskmaster-api"
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/auth/login")
+password_hash = PasswordHash.recommended()
+# Verify existing TaskMaster bcrypt_sha256 / bcrypt hashes, then upgrade to Argon2.
+legacy_hash = CryptContext(schemes=["bcrypt_sha256", "bcrypt"])
+DUMMY_HASH = password_hash.hash("not-a-real-account-password")
 
 
 def hash_password(password: str) -> str:
-    return pwd_context.hash(password)
+    return password_hash.hash(password)
+
+
+def check_password(password: str, stored: str) -> tuple[bool, str | None]:
+    if not 1 <= len(password) <= 128:
+        return False, None
+    try:
+        if stored.startswith("$argon2"):
+            return password_hash.verify_and_update(password, stored)
+        if stored.startswith(("$bcrypt-sha256$", "$2a$", "$2b$", "$2y$")):
+            # Raw bcrypt truncates after 72 bytes; do not accept ambiguous passwords.
+            if not stored.startswith("$bcrypt-sha256$") and len(password.encode()) > 72:
+                return False, None
+            if legacy_hash.verify(password, stored):
+                return True, hash_password(password)
+    except (ValueError, TypeError, PwdlibError):
+        return False, None
+    return False, None
 
 
 def verify_password(plain_password: str, hashed_password: str) -> bool:
-    return pwd_context.verify(plain_password, hashed_password)
+    return check_password(plain_password, hashed_password)[0]
 
 
 def create_access_token(subject: str, expires_minutes: int = ACCESS_TOKEN_EXPIRE_MINUTES) -> str:
-    expire = datetime.utcnow() + timedelta(minutes=expires_minutes)
-    to_encode = {"sub": subject, "exp": expire}
-    return jwt.encode(to_encode, SECRET_KEY, algorithm=ALGORITHM)
+    now = datetime.now(timezone.utc)
+    claims = {
+        "sub": str(subject), "iss": ISSUER, "aud": AUDIENCE,
+        "iat": now, "exp": now + timedelta(minutes=expires_minutes),
+    }
+    return jwt.encode(claims, SECRET_KEY, algorithm=ALGORITHM)
 
 
-def get_current_user(
-    token: str = Depends(oauth2_scheme),
-    db: Session = Depends(get_db),
-) -> models.User:
-    credentials_exception = HTTPException(
-        status_code=status.HTTP_401_UNAUTHORIZED,
-        detail="Could not validate credentials",
-        headers={"WWW-Authenticate": "Bearer"},
-    )
+def unauthorized(detail="Could not validate credentials"):
+    return HTTPException(status_code=401, detail=detail, headers={"WWW-Authenticate": "Bearer"})
 
+
+def get_current_user(token: str = Depends(oauth2_scheme), db: Session = Depends(get_db)) -> models.User:
     try:
-        payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
-        email: Optional[str] = payload.get("sub")
-        if not email:
-            raise credentials_exception
-    except JWTError:
-        raise credentials_exception
-
-    user = db.query(models.User).filter(models.User.email == email).first()
-    if not user:
-        raise credentials_exception
+        claims = jwt.decode(
+            token, SECRET_KEY, algorithms=[ALGORITHM], issuer=ISSUER, audience=AUDIENCE,
+            options={"require": ["sub", "iss", "aud", "iat", "exp"]},
+        )
+        subject = claims["sub"]
+        if not isinstance(subject, str) or not subject.isascii() or not subject.isdecimal() or len(subject) > 18:
+            raise ValueError("Invalid subject")
+        user = db.get(models.User, int(subject))
+    except (jwt.InvalidTokenError, ValueError):
+        raise unauthorized() from None
+    if not user or not user.is_active:
+        raise unauthorized()
     return user
